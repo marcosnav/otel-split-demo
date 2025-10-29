@@ -1,0 +1,56 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 10s
+    send_batch_size: 1024
+  
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+
+exporters:
+  # Exporter for traces -> Grafana Tempo
+  otlp/traces:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  
+  # Exporter for metrics -> otel-tui
+  otlphttp/metrics:
+    endpoint: http://otel-tui:4318
+    tls:
+      insecure: true
+  
+  # Logging exporter for debugging
+  logging:
+    loglevel: info
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  pprof:
+    endpoint: 0.0.0.0:1777
+
+service:
+  extensions: [health_check, pprof]
+  
+  pipelines:
+    # Pipeline for TRACES -> Send to Grafana Tempo
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/traces, logging]
+    
+    # Pipeline for METRICS -> Send to otel-tui
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/metrics, logging]
+

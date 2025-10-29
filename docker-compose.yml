@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  # OpenTelemetry Collector - Routes telemetry data
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.91.0
+    container_name: otel-collector
+    command: ["--config=/etc/otel-collector-config.yml"]
+    volumes:
+      - ./otel-collector-config.yml:/etc/otel-collector-config.yml
+    ports:
+      - "4317:4317"   # OTLP gRPC receiver
+      - "4318:4318"   # OTLP HTTP receiver
+      - "8888:8888"   # Prometheus metrics exposed by the collector
+      - "13133:13133" # health_check extension
+    networks:
+      - otel-network
+
+  # Grafana Tempo - Receives traces
+  tempo:
+    image: grafana/tempo:latest
+    container_name: tempo
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./tempo-config.yml:/etc/tempo.yml
+      - tempo-data:/tmp/tempo
+    ports:
+      - "3200:3200"   # Tempo query frontend
+      - "4317"        # OTLP gRPC receiver
+    networks:
+      - otel-network
+
+  # Grafana - UI for viewing traces
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml
+    ports:
+      - "3000:3000"
+    networks:
+      - otel-network
+    depends_on:
+      - tempo
+
+  # otel-tui - Terminal UI for viewing metrics
+  otel-tui:
+    image: ymtdzzz/otel-tui:latest
+    container_name: otel-tui
+    stdin_open: true
+    tty: true
+    ports:
+      - "4319:4318"   # OTLP HTTP receiver (mapped to avoid conflict)
+    networks:
+      - otel-network
+
+  # Demo application that generates traces and metrics
+  demo-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.demo-app
+    container_name: demo-app
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_NAME=demo-service
+    networks:
+      - otel-network
+    depends_on:
+      - otel-collector
+
+networks:
+  otel-network:
+    driver: bridge
+
+volumes:
+  tempo-data:
+  grafana-data:
