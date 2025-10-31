@@ -1,0 +1,87 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 10s
+    send_batch_size: 1024
+
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+
+  # Add resource attributes for easier identification
+  resource:
+    attributes:
+      - key: collector.name
+        value: attribute-router
+        action: insert
+
+connectors:
+  # Routing connector - routes based on service.name attribute
+  routing:
+    default_pipelines: []
+    error_mode: ignore
+    table:
+      # Route payment-service to Jaeger pipeline
+      - statement: route() where attributes["service.name"] == "payment-service"
+        pipelines: [traces/jaeger]
+      # Route order-service to Jaeger pipeline
+      - statement: route() where attributes["service.name"] == "order-service"
+        pipelines: [traces/jaeger]
+      # Route user-service to Tempo pipeline
+      - statement: route() where attributes["service.name"] == "user-service"
+        pipelines: [traces/tempo]
+      # Route auth-service to Tempo pipeline
+      - statement: route() where attributes["service.name"] == "auth-service"
+        pipelines: [traces/tempo]
+
+exporters:
+  # Exporter for Jaeger (payment-service, order-service)
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+  # Exporter for Tempo (user-service, auth-service)
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+
+  # Logging exporter for debugging
+  logging:
+    loglevel: debug
+    sampling_initial: 5
+    sampling_thereafter: 200
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  pprof:
+    endpoint: 0.0.0.0:1777
+
+service:
+  extensions: [health_check, pprof]
+
+  pipelines:
+    # Main trace pipeline - receives all traces and routes via connector
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [routing, logging]
+
+    # Jaeger pipeline - receives traces from routing connector
+    traces/jaeger:
+      receivers: [routing]
+      exporters: [otlp/jaeger]
+
+    # Tempo pipeline - receives traces from routing connector
+    traces/tempo:
+      receivers: [routing]
+      exporters: [otlp/tempo]

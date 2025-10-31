@@ -1,213 +1,67 @@
-# OpenTelemetry Signal Splitting Demo
+# OpenTelemetry Routing Demos
 
-An experimental project demonstrating how to split OpenTelemetry telemetry data by signal type, routing **traces** to Grafana Tempo and **metrics** to otel-tui using the OpenTelemetry Collector.
+A collection of experimental projects demonstrating advanced routing capabilities of the OpenTelemetry Collector. These demos showcase different strategies for intelligently routing telemetry data to multiple backends based on signal type, resource attributes, and other criteria.
 
-## 🏗️ Architecture Overview
+## 📦 What's Inside
 
-```
-┌──────────────────────────┐
-│  Demo App (demo-app.py)  │ (Generates traces & metrics)
-└──────┬───────────────────┘
-       │ Push (OTLP/HTTP)
-       │ Port 4318
-       ▼
-┌─────────────────────┐
-│  OTel Collector     │ (Routes by signal type)
-└──────┬──────┬───────┘
-       │      │
-       │      └─────────────────┐
-       │ Push (OTLP/gRPC)       │ Push (OTLP/HTTP)
-       │ Port 4317              │ Port 4318
-       ▼                        ▼
-┌─────────────┐         ┌─────────────┐
-│   Tempo     │         │  otel-tui   │
-│  (Traces)   │         │  (Metrics)  │
-└──────┬──────┘         └─────────────┘
-       │
-       │ Pull (HTTP)
-       │ Port 3200
-       ▼
-┌─────────────┐
-│   Grafana   │ (Visualization)
-└─────────────┘
-```
+This repository contains two independent demo projects, each exploring a different routing pattern:
 
-## 🔄 Data Flow & Interaction Patterns
+### 1. [Routing by Signal Type](./routing-by-signal/)
 
-### Push vs Pull Model
+Demonstrates how to split OpenTelemetry telemetry data **by signal type**, routing traces and metrics to different backends.
 
-| Component | Role | Pattern | Protocol | Port |
-|-----------|------|---------|----------|------|
-| **Demo App** | Producer | **Push** to Collector | OTLP/HTTP | 4318 |
-| **OTel Collector** | Router | **Push** to Tempo (traces) | OTLP/gRPC | 4317 |
-| **OTel Collector** | Router | **Push** to otel-tui (metrics) | OTLP/HTTP | 4318 |
-| **Tempo** | Storage | Receives & stores traces | OTLP/gRPC | 4317 |
-| **Grafana** | Visualizer | **Pull** from Tempo | HTTP API | 3200 |
-| **otel-tui** | Visualizer | Receives & displays metrics | OTLP/HTTP | 4319 |
+- **Traces** → Grafana Tempo → Grafana UI
+- **Metrics** → otel-tui (Terminal UI)
 
-### Detailed Flow
+**Key Learning**: How to use the OTel Collector to separate different signal types from a single application into specialized storage backends optimized for each signal type.
 
-#### 1️⃣ **Telemetry Generation (Demo App)**
-- Python application using OpenTelemetry SDK
-- Generates both traces and metrics from simulated HTTP requests
-- **Pushes** all telemetry to OTel Collector via OTLP/HTTP on port 4318
-- Uses batch export for efficiency
+[📖 Read the full documentation](./routing-by-signal/README.md)
 
-#### 2️⃣ **Signal Routing (OTel Collector)**
-The collector acts as an intelligent router:
-- Receives mixed telemetry (traces + metrics) on a single endpoint
-- **Splits by signal type** using separate pipelines:
-  - **Traces Pipeline**: `receivers → processors → OTLP exporter (Tempo)`
-  - **Metrics Pipeline**: `receivers → processors → OTLP HTTP exporter (otel-tui)`
-- Applies processing (batching, memory limiting) before export
-- **Pushes** traces to Tempo via OTLP/gRPC (port 4317)
-- **Pushes** metrics to otel-tui via OTLP/HTTP (port 4318 internal, 4319 host)
+### 2. [Routing by Resource Attributes](./routing-with-attrs/)
 
-#### 3️⃣ **Trace Storage (Tempo)**
-- Receives traces via OTLP/gRPC protocol
-- Stores traces in local filesystem (volume: `tempo-data`)
-- Exposes query API on port 3200 for retrieval
-- **Passive role**: Waits for Grafana to query
+Demonstrates how to route traces **based on resource attributes** like service name, team ownership, or deployment environment.
 
-#### 4️⃣ **Trace Visualization (Grafana)**
-- **Pulls** trace data from Tempo's HTTP API (port 3200)
-- User-driven queries via TraceQL or search interface
-- Does not store data - purely a visualization layer
-- Auto-configured with Tempo as datasource
+- **Production services** (payment, order) → Jaeger
+- **Staging services** (user, auth) → Tempo → Grafana
 
-#### 5️⃣ **Metrics Visualization (otel-tui)**
-- Receives metrics via OTLP/HTTP protocol
-- Real-time terminal UI displaying metrics as they arrive
-- In-memory storage only (no persistence)
-- Interactive TUI for exploring metric streams
+**Key Learning**: How to use the OTel Collector's routing processor to direct telemetry from different services to team-specific or environment-specific backends.
 
-## 🚀 Quick Start
+[📖 Read the full documentation](./routing-with-attrs/README.md)
 
-### Prerequisites
-- Docker & Docker Compose
-- Git
+## 🎯 Why Route Telemetry?
 
-### Running the Demo
+These demos illustrate real-world patterns for:
 
-1. **Clone the repository**:
-```bash
-git clone git@github.com:marcosnav/otel-split-demo.git
-cd otel-split-demo
-```
+- **Cost Optimization**: Route high-volume signals to cheaper storage
+- **Team Autonomy**: Different teams own different observability backends
+- **Compliance & Security**: Isolate sensitive telemetry data
+- **Tool Migration**: Gradually migrate from one observability stack to another
+- **Environment Separation**: Different retention policies for prod vs staging
+- **Signal-Specific Optimization**: Use specialized backends (traces vs metrics vs logs)
 
-2. **Start all services**:
-```bash
-docker-compose up -d
-```
+## 🚀 Getting Started
 
-3. **Verify all containers are running**:
-```bash
-docker-compose ps
-```
+Each demo is self-contained with its own:
+- Docker Compose setup
+- OTel Collector configuration
+- Sample applications generating telemetry
+- Backend services (Tempo, Jaeger, Grafana, etc.)
 
-All services should show as "Up".
+Navigate to either directory and follow the Quick Start instructions in the respective README:
+- [routing-by-signal/README.md](./routing-by-signal/README.md)
+- [routing-with-attrs/README.md](./routing-with-attrs/README.md)
 
-### Accessing the UIs
+## 🔧 Prerequisites
 
-#### View Traces in Grafana
-1. Open http://localhost:3000
-2. Navigate to **Explore** (compass icon in sidebar)
-3. Ensure **Tempo** is selected as the data source
-4. Example TraceQL queries to try out:
-```traceql
-{ span.http.status_code >= 400 }
-```
-```traceql
-{ span.http.route = "/api/users" }
-```
-```traceql
-{ span.http.method = "POST" && span.http.status_code >= 400 }
-```
+All demos require:
+- **Docker** (20.10+)
+- **Docker Compose** (2.0+)
 
-#### View Metrics in otel-tui
-```bash
-docker attach otel-tui
-```
-- Use arrow keys to navigate
-- Press `Ctrl+P` then `Ctrl+Q` to detach without stopping
-
-#### Check Demo App Logs
-```bash
-docker-compose logs -f demo-app
-```
-
-## 📊 Understanding the Telemetry
-
-### Traces Generated
-- **Spans**: `handle_request`, `database_query`, `business_logic`
-- **Attributes**: HTTP method, route, status code, database info
-- **Sampling**: All traces captured (100%)
-
-### Metrics Generated
-- `http.server.requests` (Counter): Total requests by endpoint/method/status
-- `http.server.duration` (Histogram): Request latency distribution
-- `http.server.active_connections` (UpDownCounter): Concurrent connections
-
-## 🔧 Key Configuration Files
-
-| File | Purpose |
-|------|---------|
-| `docker-compose.yml` | Orchestrates all services |
-| `otel-collector-config.yaml` | Defines trace/metric pipelines and routing |
-| `tempo-config.yaml` | Configures trace storage backend |
-| `grafana-datasources.yaml` | Auto-configures Grafana → Tempo connection |
-| `demo-app.py` | Generates sample telemetry data |
-
-## 🎯 Use Cases
-
-This architecture pattern is useful for:
-- **Signal-specific backends**: Different storage optimizations for traces vs metrics
-- **Cost optimization**: Route high-volume metrics to cheaper storage
-- **Compliance**: Separate sensitive trace data from general metrics
-- **Team separation**: Different teams owning different signal types
-- **Tool migration**: Gradually migrate from one observability stack to another
-
-## 🛠️ Troubleshooting
-
-### No traces in Grafana?
-```bash
-# Check if Tempo is receiving data
-docker-compose logs tempo | grep -i "trace"
-
-# Check collector is forwarding traces
-docker-compose logs otel-collector | grep -i "tempo"
-```
-
-### No metrics in otel-tui?
-```bash
-# Check if demo-app is running
-docker-compose logs demo-app
-
-# Check collector metric pipeline
-docker-compose logs otel-collector | grep -i "metric"
-```
-
-### Port conflicts?
-```bash
-# Check what's using the ports
-lsof -i :3000  # Grafana
-lsof -i :4317  # OTel Collector gRPC
-lsof -i :4318  # OTel Collector HTTP
-```
-
-## 🧹 Cleanup
-
-```bash
-# Stop all services
-docker-compose down
-
-# Remove volumes (deletes all stored data)
-docker-compose down -v
-```
+No application code changes needed - just `docker-compose up` and explore!
 
 ## 📚 Learn More
 
-- [OpenTelemetry Docs](https://opentelemetry.io/docs/)
+- [OpenTelemetry Documentation](https://opentelemetry.io/docs/)
 - [OTel Collector Configuration](https://opentelemetry.io/docs/collector/configuration/)
-- [Grafana Tempo](https://grafana.com/docs/tempo/latest/)
-- [TraceQL Query Language](https://grafana.com/docs/tempo/latest/traceql/)
+- [Routing Processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/routingprocessor)
+- [OTel Connector Concept](https://opentelemetry.io/docs/collector/configuration/#connectors)

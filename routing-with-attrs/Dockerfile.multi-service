@@ -1,0 +1,19 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Set Python to run in unbuffered mode (so logs appear immediately)
+ENV PYTHONUNBUFFERED=1
+
+# Install OpenTelemetry packages
+RUN pip install --no-cache-dir \
+    opentelemetry-api \
+    opentelemetry-sdk \
+    opentelemetry-exporter-otlp \
+    opentelemetry-instrumentation
+
+# Copy multi-service application
+COPY multi-service-app.py .
+
+# Run the application with unbuffered output
+CMD ["python", "-u", "multi-service-app.py"]

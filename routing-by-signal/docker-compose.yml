@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # OpenTelemetry Collector - Routes telemetry data
   otel-collector:
@@ -15,6 +13,9 @@ services:
       - "13133:13133" # health_check extension
     networks:
       - otel-network
+    depends_on:
+      - tempo
+      - otel-tui
 
   # Grafana Tempo - Receives traces
   tempo:

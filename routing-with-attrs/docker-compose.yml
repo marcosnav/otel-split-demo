@@ -1,0 +1,137 @@
+services:
+  # OpenTelemetry Collector - Routes based on attributes
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.91.0
+    container_name: otel-collector-attr
+    command: ["--config=/etc/otel-collector-config.yml"]
+    volumes:
+      - ./otel-collector-config.yml:/etc/otel-collector-config.yml
+    ports:
+      - "4317:4317"   # OTLP gRPC receiver
+      - "4318:4318"   # OTLP HTTP receiver
+      - "8888:8888"   # Prometheus metrics
+      - "13133:13133" # health_check
+    networks:
+      - otel-network
+    depends_on:
+      - jaeger
+      - tempo
+
+  # Jaeger - Receives traces from "payment-service" and "order-service"
+  jaeger:
+    image: jaegertracing/all-in-one:1.52
+    container_name: jaeger
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+      - COLLECTOR_ZIPKIN_HOST_PORT=:9411
+      - COLLECTOR_OTLP_GRPC_HOST_PORT=:4317
+    ports:
+      - "16686:16686"  # Jaeger UI
+      - "4317"         # OTLP gRPC receiver (internal only, no host mapping)
+      - "14250:14250"  # Jaeger gRPC
+    networks:
+      - otel-network
+
+  # Tempo - Receives traces from "user-service" and "auth-service"
+  tempo:
+    image: grafana/tempo:latest
+    container_name: tempo-attr
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./tempo-attribute-config.yml:/etc/tempo.yml
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"   # Tempo query frontend
+      - "4317"        # OTLP gRPC receiver
+    networks:
+      - otel-network
+
+  # Grafana - UI for Tempo traces
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana-attr
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana-attribute-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml
+    ports:
+      - "3000:3000"
+    networks:
+      - otel-network
+    depends_on:
+      - tempo
+
+  # Demo app - Payment Service
+  payment-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.multi-service
+    container_name: payment-service
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - SERVICE_NAME=payment-service
+      - SERVICE_TEAM=finance
+      - DEPLOYMENT_ENV=production
+    networks:
+      - otel-network
+    depends_on:
+      - otel-collector
+
+  # Demo app - Order Service
+  order-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.multi-service
+    container_name: order-service
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - SERVICE_NAME=order-service
+      - SERVICE_TEAM=commerce
+      - DEPLOYMENT_ENV=production
+    networks:
+      - otel-network
+    depends_on:
+      - otel-collector
+
+  # Demo app - User Service
+  user-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.multi-service
+    container_name: user-service
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - SERVICE_NAME=user-service
+      - SERVICE_TEAM=platform
+      - DEPLOYMENT_ENV=staging
+    networks:
+      - otel-network
+    depends_on:
+      - otel-collector
+
+  # Demo app - Auth Service
+  auth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.multi-service
+    container_name: auth-service
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - SERVICE_NAME=auth-service
+      - SERVICE_TEAM=security
+      - DEPLOYMENT_ENV=staging
+    networks:
+      - otel-network
+    depends_on:
+      - otel-collector
+
+networks:
+  otel-network:
+    driver: bridge
+
+volumes:
+  tempo-data:
+  grafana-data:

@@ -2,6 +2,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Set Python to run in unbuffered mode (so logs appear immediately)
+ENV PYTHONUNBUFFERED=1
+
 # Install OpenTelemetry packages
 RUN pip install --no-cache-dir \
     opentelemetry-api \
@@ -13,5 +16,5 @@ RUN pip install --no-cache-dir \
 COPY demo-app.py .
 
 # Run the application
-CMD ["python", "demo-app.py"]
+CMD ["python", "-u", "demo-app.py"]
 
